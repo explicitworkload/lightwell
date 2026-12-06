@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+download
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+docker/.env
+jg-prep.sh
+**/*jg-sbom.json
+.DS_Store

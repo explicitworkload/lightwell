@@ -1,0 +1,138 @@
+"""Local checks for the container app. No Red Hat calls."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="lw-app-")
+os.environ["GAS_DIR"] = str(ROOT / "google-apps-script")
+os.environ["APP_PASSWORD"] = ""
+os.environ.pop("APP_SECRET", None)
+
+from app import auth, catalog  # noqa: E402
+from app.server import create_app  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
+
+from app.store import all_rows, append_rows, workbook_path  # noqa: E402
+
+
+class CatalogTests(unittest.TestCase):
+    def test_version_order(self) -> None:
+        self.assertGreater(catalog.cmp_version_desc("3.6.9", "4.2.2"), 0)
+        self.assertLess(catalog.cmp_version_desc("4.2.2", "3.6.9"), 0)
+
+    def test_search_terms(self) -> None:
+        self.assertEqual(catalog.split_search_terms("jackson, requests, jackson"), ["jackson", "requests"])
+        coord = catalog.split_package_query("com.fasterxml.jackson.core:jackson-databind")
+        self.assertEqual(coord["artifact"], "jackson-databind")
+
+
+class WorkbookTests(unittest.TestCase):
+    def test_same_snapshot_updates_the_row(self) -> None:
+        folder = Path(os.environ["DATA_DIR"]) / "workbook"
+        row = {
+            "snapshot_at": "2026-12-07T08:00:00+08:00",
+            "ecosystem": "maven",
+            "security_level": "remediated",
+            "packages": 10,
+            "versions": 20,
+        }
+        append_rows(folder, [row])
+        row["packages"] = 11
+        append_rows(folder, [row])
+        book = load_workbook(workbook_path(folder))
+        try:
+            sheet = book["CatalogSummary"]
+            self.assertEqual([cell.value for cell in sheet[1]], [
+                "snapshot_at", "ecosystem", "security_level", "packages", "versions"
+            ])
+            self.assertEqual(sheet.max_row, 2)
+            self.assertEqual(sheet["D2"].value, 11)
+        finally:
+            book.close()
+        self.assertEqual(all_rows(folder)[0]["packages"], 11)
+
+
+class AccessTests(unittest.TestCase):
+    def test_owner_cannot_be_removed(self) -> None:
+        folder = Path(os.environ["DATA_DIR"])
+        ok, error = auth.remove_user(folder, auth.owner_email())
+        self.assertFalse(ok)
+        self.assertIn("owner", error)
+        ok, error = auth.add_user(folder, "teammate@redhat.com")
+        self.assertTrue(ok)
+        self.assertTrue(auth.is_approved(folder, "teammate@redhat.com"))
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = Path(os.environ["DATA_DIR"])
+        append_rows(
+            self.folder,
+            [
+                {
+                    "snapshot_at": "2026-11-26T15:00:00+08:00",
+                    "ecosystem": "maven",
+                    "security_level": "remediated",
+                    "packages": 7606,
+                    "versions": 14980,
+                },
+                {
+                    "snapshot_at": "2026-11-27T15:00:00+08:00",
+                    "ecosystem": "maven",
+                    "security_level": "remediated",
+                    "packages": 7626,
+                    "versions": 15000,
+                },
+            ],
+        )
+        self.client = create_app().test_client()
+
+    def test_dashboard_and_pages(self) -> None:
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"Package Trend", home.data)
+        self.assertIn(b"data-eco=\"maven\"", home.data)
+        self.assertIn(b"7626", home.data)
+        self.assertIn(b"/snapshots.xlsx", home.data)
+        downloaded = self.client.get("/snapshots.xlsx")
+        try:
+            self.assertEqual(downloaded.status_code, 200)
+            self.assertIn(b"PK", downloaded.data[:2])
+        finally:
+            downloaded.close()
+        browser = self.client.get("/browser")
+        self.assertEqual(browser.status_code, 200)
+        self.assertIn(b"Catalog Browser", browser.data)
+        self.assertLess(
+            browser.data.find(b"/static/gas-shim.js"),
+            browser.data.find(b"google.script.run"),
+        )
+        via_query = self.client.get("/?page=browser")
+        self.assertEqual(via_query.status_code, 200)
+        self.assertIn(b"Catalog Browser", via_query.data)
+        self.assertIn(b"page=registry&path=", via_query.data)
+        self.assertIn(b"data-webapp-base=", via_query.data)
+        self.assertNotIn(b"showAccess", browser.data)
+        self.assertEqual(len(all_rows(self.folder)), 2)
+
+    def test_blank_when_password_and_unknown_email(self) -> None:
+        os.environ["APP_PASSWORD"] = "secret"
+        try:
+            client = create_app().test_client()
+            denied = client.post("/login", data={"email": "other@redhat.com", "password": "secret", "next": "/"})
+            self.assertEqual(denied.status_code, 200)
+            self.assertNotIn(b"Access Denied", denied.data)
+            self.assertNotIn(b"Catalog Browser", denied.data)
+            signed = client.post("/login", data={"email": auth.owner_email(), "password": "secret", "next": "/"})
+            self.assertEqual(signed.status_code, 302)
+        finally:
+            os.environ["APP_PASSWORD"] = ""
+
+
+if __name__ == "__main__":
+    unittest.main()

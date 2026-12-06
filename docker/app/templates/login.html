@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lightwell</title>
+  <link rel="icon" href="https://www.redhat.com/favicon.ico" type="image/x-icon" />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Manrope:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/dashboard.css" />
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+  <main class="fade-in">
+    <p class="eyebrow">Lightwell Network</p>
+    <h1>Sign in</h1>
+    <section class="panel">
+      {% if error %}<p class="status err">{{ error }}</p>{% endif %}
+      <form class="toolbar" method="post" action="/login">
+        <input type="hidden" name="next" value="{{ next_url }}" />
+        <label class="field grow">Email
+          <input name="email" type="email" autocomplete="username" required />
+        </label>
+        <label class="field">Password
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">Continue</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

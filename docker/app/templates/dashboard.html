@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Lightwell Catalog Summary (Daily Refresh)</title>
+  <link rel="icon" href="https://www.redhat.com/favicon.ico" type="image/x-icon" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/dashboard.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+  <main class="fade-in">
+    <nav class="topnav" aria-label="Primary">
+      <a class="is-active" href="/">Dashboard</a>
+      <a href="/browser">Catalog Browser</a>
+      <a href="/recent">Recent Releases</a>
+      <a href="/cve">CVE / RHLW Lookup</a>
+      <a href="/match">Dependency Match</a>
+      {% if show_access %}<a href="/access">Access</a>{% endif %}
+    </nav>
+    <header class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Lightwell Network · <span id="tzLabel">Local Time</span></p>
+        <h1>Lightwell Catalog Summary (Daily Refresh)</h1>
+        <p class="sub">Package and version counts from Content-Sources <code>meta.count</code>.</p>
+        <p class="latest-line">Latest snapshot<br/><strong id="latestStamp">—</strong></p>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-ghost" href="/">Refresh</a>
+        <a class="btn btn-ghost" href="/snapshots.xlsx">Workbook</a>
+        <form method="post" action="/jobs/snapshot"><button class="btn btn-primary" type="submit">Run Snapshot</button></form>
+        <form method="post" action="/jobs/osv"><button class="btn btn-ghost" type="submit">Sync Advisories</button></form>
+      </div>
+    </header>
+    {% if notice %}<div class="notice" role="status">{{ notice }}</div>{% endif %}
+    <div class="stats stats-3">
+      <article class="stat"><p class="stat-label">Total Packages</p><p class="stat-value" id="totalPackages">—</p></article>
+      <article class="stat"><p class="stat-label">Total Versions</p><p class="stat-value" id="totalVersions">—</p></article>
+      <article class="stat"><p class="stat-label">Trend Window</p><p class="stat-value" id="statTrend">30d</p></article>
+    </div>
+    <section class="panel" id="pulsePanel">
+      <div class="pulse-head">
+        <h2>Last 3 days</h2>
+        <p class="chart-sub" id="pulseRange">Comparing snapshots…</p>
+      </div>
+      <div class="pulse-stats" id="pulseStats"></div>
+      <div class="pulse-days" id="pulseDays"></div>
+      <div id="pulseList"></div>
+    </section>
+    <section class="panel" id="trendPanel">
+      <div class="section-head">
+        <h2 id="trendHeading">Package Trend</h2>
+        <div class="trend-controls">
+          <div class="seg" id="trendEco" role="group" aria-label="Ecosystem">
+            <button type="button" class="seg-btn" data-eco="" aria-pressed="false">All</button>
+            <button type="button" class="seg-btn is-active" data-eco="maven" aria-pressed="true">Java</button>
+            <button type="button" class="seg-btn" data-eco="python" aria-pressed="false">Python</button>
+            <button type="button" class="seg-btn" data-eco="npm" aria-pressed="false">Npm</button>
+          </div>
+          <div class="seg" id="trendDays" role="group" aria-label="Trend window">
+            <button type="button" class="seg-btn" data-days="7">7D</button>
+            <button type="button" class="seg-btn" data-days="14">14D</button>
+            <button type="button" class="seg-btn is-active" data-days="30" aria-pressed="true">30D</button>
+            <button type="button" class="seg-btn" data-days="365">365D</button>
+          </div>
+        </div>
+      </div>
+      <p class="chart-sub" id="chartRange">Loading trend…</p>
+      <div class="chart-wrap"><canvas id="catalogChart"></canvas></div>
+    </section>
+    <section class="panel" id="snapshotPanel">
+      <div class="section-head">
+        <div>
+          <h2>Latest Snapshot</h2>
+          <p class="chart-sub snapshot-note" id="snapshotDeltaNote">Comparing with the previous day…</p>
+        </div>
+        <div class="seg" id="snapshotDelta" role="group" aria-label="How far back to measure the change">
+          <button type="button" class="seg-btn is-active" data-days="1" aria-pressed="true">1D</button>
+          <button type="button" class="seg-btn" data-days="7">7D</button>
+          <button type="button" class="seg-btn" data-days="14">14D</button>
+          <button type="button" class="seg-btn" data-days="30">30D</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="snapshotTable">
+          <thead><tr><th>Ecosystem</th><th>Security Level</th><th class="num">Packages</th><th class="num">Versions</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-head section-head-stack">
+        <div class="section-title-row">
+          <h2>History</h2>
+          <p class="chart-sub" id="historyCountLabel"></p>
+        </div>
+        <div class="date-filters">
+          <label class="date-field">From<input type="date" id="histFrom" /></label>
+          <label class="date-field">To<input type="date" id="histTo" /></label>
+          <button type="button" class="btn-text" id="histClearDates">Clear</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="historyTable">
+          <thead><tr><th>Snapshot</th><th>Ecosystem</th><th>Security Level</th><th class="num">Packages</th><th class="num">Versions</th></tr></thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+      <nav class="pager" id="historyPager" aria-label="History pagination" hidden>
+        <button type="button" id="histPrev">Previous</button>
+        <span id="histPageLabel"></span>
+        <button type="button" id="histNext">Next</button>
+        <label class="pager-size">Rows
+          <select id="histPageSize"><option>12</option><option selected>24</option><option>48</option><option>96</option></select>
+        </label>
+      </nav>
+    </section>
+    <footer><span id="tzFooter"></span></footer>
+    <script>window.CATALOG = {{ catalog|tojson }};</script>
+    <script src="/static/dashboard.js"></script>
+  </main>
+</body>
+</html>
