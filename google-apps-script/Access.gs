@@ -250,26 +250,10 @@ function logAccessIdentity() {
   return gate;
 }
 
-function accessDeniedPage_(email) {
-  var who = normalizeAccessEmail_(email);
-  var detail = who
-    ? "<p>Signed in as <strong>" +
-      esc_(who) +
-      "</strong>. This account is not on the approved list.</p><p>Ask the owner to add that address.</p>"
-    : "<p>Google did not share an email for this visit. Sign in with your Red Hat Google account and open the app again.</p>";
+/** Empty document. Callers pass a visitor email; it is not rendered. */
+function accessDeniedPage_(_email) {
   return (
     "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>" +
-    "<meta name='viewport' content='width=device-width, initial-scale=1'/>" +
-    "<title>Access Denied</title>" +
-    "<link rel='icon' href='https://www.redhat.com/favicon.ico' type='image/x-icon'/>" +
-    "<style>" +
-    catalogCss_() +
-    "</style></head><body><div class='glow glow-a' aria-hidden='true'></div>" +
-    "<main class='fade-in'>" +
-    "<p class='eyebrow'>Lightwell Network</p>" +
-    "<h1>Access Denied</h1>" +
-    "<section class='panel'>" +
-    detail +
-    "</section></main></body></html>"
+    "<title>\u200b</title></head><body></body></html>"
   );
 }

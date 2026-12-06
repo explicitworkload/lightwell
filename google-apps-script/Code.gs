@@ -94,7 +94,7 @@ function doGet(e) {
   try {
     gate = requireApproved_();
   } catch (err) {
-    return htmlOutput_(accessDeniedPage_(visitorEmail_()), "Access Denied");
+    return htmlOutput_(accessDeniedPage_(visitorEmail_()), "\u200b");
   }
 
   var page = String(params.page || "dashboard").toLowerCase();
@@ -112,10 +112,7 @@ function doGet(e) {
   }
   if (page === "access") {
     if (!gate.admin) {
-      return htmlOutput_(
-        errorPage_("Access", "<p>Only the owner can manage the approved list.</p>", linkKey),
-        "Access"
-      );
+      return htmlOutput_(accessDeniedPage_(visitorEmail_()), "\u200b");
     }
     return serveHtmlPage_("Allowlist", linkKey, "Lightwell Access", gate);
   }
