@@ -5,8 +5,11 @@
 # Default is ./data. Set DATA_MOUNT=/docker/lightwell in .env to use another drive.
 # The scheduler runs them at 08:00 and 15:00 Asia/Singapore.
 
+name: lightwell
+
 services:
   web:
+    image: lightwell-web
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -31,6 +34,7 @@ services:
     restart: unless-stopped
 
   scheduler:
+    image: lightwell-scheduler
     build:
       context: ..
       dockerfile: docker/Dockerfile
