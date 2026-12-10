@@ -1,6 +1,6 @@
 # Lightwell catalog
 
-Local replacement for the Google Apps Script catalog app. The web UI and a scheduler run in Docker. Snapshot history is an Excel workbook on your machine, in place of the Google Sheet.
+Local replacement for the Google Apps Script catalog app. The web UI and a scheduler run in Podman. Snapshot history is an Excel workbook on your machine, in place of the Google Sheet.
 
 ## Start
 
@@ -8,7 +8,7 @@ From this folder:
 
 ```bash
 cp env.example .env
-docker compose up --build
+podman compose up --build
 ```
 
 Fill in `.env` before the first start. Then open http://127.0.0.1:8080.
@@ -23,7 +23,7 @@ Both containers mount the host folder `DATA_MOUNT` at `/data`. The default is `d
 DATA_MOUNT=/docker/lightwell
 ```
 
-Create that folder before `docker compose up` if it does not already exist. The app reads the old Drive exports when they are in that folder:
+Create that folder before `podman compose up` if it does not already exist. The app reads the old Drive exports when they are in that folder:
 
 - `Lightwell Catalog Summary.xlsx`, sheet `Lightwell Catalog Summary` — snapshot history
 - `osv-advisories.json` — CVE / RHLW lookup
@@ -37,18 +37,18 @@ The dashboard **Workbook** link downloads the same file. Close the file in Excel
 
 ## What runs
 
-| Container | Role |
-| --- | --- |
-| `web` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, registry proxy |
-| `scheduler` | Snapshot, then advisory sync, at 08:00 and 15:00 Asia/Singapore |
+| Service | Image | Role |
+| --- | --- | --- |
+| `web` | `lightwell-web` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, registry proxy |
+| `scheduler` | `lightwell-scheduler` | Snapshot, then advisory sync, at 08:00 and 15:00 Asia/Singapore |
 
 The dashboard buttons do the same jobs immediately. Advisory sync downloads the registry index into `osv-cache` inside `DATA_MOUNT` and can take a while. The page returns as soon as the sync starts.
 
 From this folder you can also run:
 
 ```bash
-docker compose exec web python -m app.jobs snapshot
-docker compose exec web python -m app.jobs osv
+podman compose exec web python -m app.jobs snapshot
+podman compose exec web python -m app.jobs osv
 ```
 
 Add `--force` to `osv` to re-download advisory files that are already cached.

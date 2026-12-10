@@ -1,6 +1,6 @@
 # Local Lightwell catalog app.
 # Copy env.example to .env in this folder, then:
-#   docker compose up --build
+#   podman compose up --build
 # DATA_MOUNT is the host folder for the workbook, advisory index, and access list.
 # Default is ./data. Set DATA_MOUNT=/docker/lightwell in .env to use another drive.
 # The scheduler runs them at 08:00 and 15:00 Asia/Singapore.
