@@ -17,7 +17,7 @@ Leave `APP_PASSWORD` empty to open the app as the owner. Set it when you want a 
 
 ## Excel workbook
 
-Both containers mount the host folder `DATA_MOUNT` at `/data`. The default is `docker/data`. To put the files on another drive, set this in `.env`:
+Both containers mount the host folder `DATA_MOUNT` at `/data`. The `:Z` on that mount lets SELinux allow the container to read and write the folder. The default is `docker/data`. To put the files on another drive, set this in `.env`:
 
 ```text
 DATA_MOUNT=/docker/lightwell
