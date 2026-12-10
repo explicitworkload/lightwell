@@ -14,6 +14,7 @@ os.environ["APP_PASSWORD"] = ""
 os.environ.pop("APP_SECRET", None)
 
 from app import auth, catalog  # noqa: E402
+from app.scheduler import schedule_hours, schedule_zone  # noqa: E402
 from app.server import create_app  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
@@ -132,6 +133,32 @@ class WebTests(unittest.TestCase):
             self.assertEqual(signed.status_code, 302)
         finally:
             os.environ["APP_PASSWORD"] = ""
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_defaults_are_singapore_morning_and_afternoon(self) -> None:
+        os.environ.pop("SCHEDULE_HOURS", None)
+        os.environ.pop("SCHEDULE_TZ", None)
+        self.assertEqual(schedule_hours(), (8, 15))
+        self.assertEqual(schedule_zone().key, "Asia/Singapore")
+
+    def test_hours_and_timezone_come_from_the_environment(self) -> None:
+        os.environ["SCHEDULE_HOURS"] = "9, 9, 21"
+        os.environ["SCHEDULE_TZ"] = "UTC"
+        try:
+            self.assertEqual(schedule_hours(), (9, 21))
+            self.assertEqual(schedule_zone().key, "UTC")
+        finally:
+            os.environ.pop("SCHEDULE_HOURS", None)
+            os.environ.pop("SCHEDULE_TZ", None)
+
+    def test_bad_hour_is_rejected(self) -> None:
+        os.environ["SCHEDULE_HOURS"] = "8,24"
+        try:
+            with self.assertRaises(ValueError):
+                schedule_hours()
+        finally:
+            os.environ.pop("SCHEDULE_HOURS", None)
 
 
 if __name__ == "__main__":

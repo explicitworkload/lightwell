@@ -40,7 +40,7 @@ The dashboard **Workbook** link downloads the same file. Close the file in Excel
 | Service | Image | Role |
 | --- | --- | --- |
 | `web` | `lightwell-web` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, registry proxy |
-| `scheduler` | `lightwell-scheduler` | Snapshot, then advisory sync, at 08:00 and 15:00 Asia/Singapore |
+| `scheduler` | `lightwell-scheduler` | Snapshot, then advisory sync, once in each `SCHEDULE_HOURS` hour. Defaults to 08:00 and 15:00 `Asia/Singapore` |
 
 The dashboard buttons do the same jobs immediately. Advisory sync downloads the registry index into `osv-cache` inside `DATA_MOUNT` and can take a while. The page returns as soon as the sync starts.
 
@@ -74,6 +74,8 @@ Use one catalog credential, not both:
 | `APP_SECRET` | Session signing key. Generated and stored in the mounted data folder when empty |
 | `PORT` | Host port. Defaults to `8080` |
 | `DATA_MOUNT` | Host folder mounted at `/data`. Defaults to `./data`. Example: `/docker/lightwell` |
+| `SCHEDULE_HOURS` | Comma-separated hours, `0`–`23`, when the scheduler runs. Defaults to `8,15` |
+| `SCHEDULE_TZ` | Timezone for those hours. Defaults to `Asia/Singapore` |
 | `SNAPSHOT_XLSX` | Workbook file name inside that folder. Defaults to `Lightwell Catalog Summary.xlsx` when that file is present |
 
 Do not commit `.env` or `docker/data/`.

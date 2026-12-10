@@ -3,7 +3,7 @@
 #   podman compose up --build
 # DATA_MOUNT is the host folder for the workbook, advisory index, and access list.
 # Default is ./data. Set DATA_MOUNT=/docker/lightwell in .env to use another drive.
-# The scheduler runs them at 08:00 and 15:00 Asia/Singapore.
+# The scheduler runs them during the first 10 minutes of each SCHEDULE_HOURS hour.
 
 name: lightwell
 
@@ -50,6 +50,8 @@ services:
       LW_USER: ${LW_USER:-}
       LW_TOKEN: ${LW_TOKEN:-}
       ACCESS_OWNER_EMAIL: ${ACCESS_OWNER_EMAIL:-jgoh@redhat.com}
+      SCHEDULE_HOURS: "${SCHEDULE_HOURS:-8,15}"
+      SCHEDULE_TZ: "${SCHEDULE_TZ:-Asia/Singapore}"
     volumes:
       - ${DATA_MOUNT:-./data}:/data:Z
     restart: unless-stopped
