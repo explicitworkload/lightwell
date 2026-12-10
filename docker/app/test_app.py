@@ -15,6 +15,7 @@ os.environ.pop("APP_SECRET", None)
 
 from app import auth, catalog  # noqa: E402
 from app.scheduler import schedule_hours, schedule_zone  # noqa: E402
+from app.serve import process_commands  # noqa: E402
 from app.server import create_app  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
@@ -151,6 +152,16 @@ class ScheduleTests(unittest.TestCase):
         finally:
             os.environ.pop("SCHEDULE_HOURS", None)
             os.environ.pop("SCHEDULE_TZ", None)
+
+    def test_one_container_starts_scheduler_and_web(self) -> None:
+        os.environ["PORT"] = "8080"
+        try:
+            scheduler, web = process_commands()
+        finally:
+            os.environ.pop("PORT", None)
+        self.assertEqual(scheduler[-2:], ["-m", "app.scheduler"])
+        self.assertIn("app.server:app", web)
+        self.assertNotIn("app.scheduler", web)
 
     def test_bad_hour_is_rejected(self) -> None:
         os.environ["SCHEDULE_HOURS"] = "8,24"

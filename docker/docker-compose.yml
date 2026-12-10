@@ -3,13 +3,15 @@
 #   podman compose up --build
 # DATA_MOUNT is the host folder for the workbook, advisory index, and access list.
 # Default is ./data. Set DATA_MOUNT=/docker/lightwell in .env to use another drive.
-# The scheduler runs them during the first 10 minutes of each SCHEDULE_HOURS hour.
+# The container serves the site and runs the scheduler during the first 10 minutes
+# of each SCHEDULE_HOURS hour.
 
 name: lightwell
 
 services:
-  web:
-    image: lightwell-web
+  lightwell:
+    image: lightwell
+    container_name: lightwell
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -29,29 +31,8 @@ services:
       ACCESS_OWNER_EMAIL: ${ACCESS_OWNER_EMAIL:-jgoh@redhat.com}
       APP_PASSWORD: ${APP_PASSWORD:-}
       APP_SECRET: ${APP_SECRET:-}
-    volumes:
-      - ${DATA_MOUNT:-./data}:/data:Z
-    restart: unless-stopped
-
-  scheduler:
-    image: lightwell-scheduler
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    command: ["python", "-m", "app.scheduler"]
-    environment:
-      DATA_DIR: /data
-      GAS_DIR: /srv/google-apps-script
-      OFFLINE_TOKEN: ${OFFLINE_TOKEN:-}
-      RH_CLIENT_ID: ${RH_CLIENT_ID:-}
-      RH_CLIENT_SECRET: ${RH_CLIENT_SECRET:-}
-      CLIENT_ID: ${CLIENT_ID:-}
-      CLIENT_SECRET: ${CLIENT_SECRET:-}
-      LW_USER: ${LW_USER:-}
-      LW_TOKEN: ${LW_TOKEN:-}
-      ACCESS_OWNER_EMAIL: ${ACCESS_OWNER_EMAIL:-jgoh@redhat.com}
       SCHEDULE_HOURS: "${SCHEDULE_HOURS:-8,15}"
       SCHEDULE_TZ: "${SCHEDULE_TZ:-Asia/Singapore}"
     volumes:
       - ${DATA_MOUNT:-./data}:/data:Z
-    restart: unless-stopped
+    restart: always
