@@ -10,7 +10,15 @@ from app.catalog import osv_label, version_match_keys
 
 
 def advisories_path(data_dir: Path) -> Path:
-    return data_dir / "advisories.json"
+    drive = data_dir / "osv-advisories.json"
+    fallback = data_dir / "advisories.json"
+    if drive.is_file() or not fallback.is_file():
+        return drive
+    return fallback
+
+
+def severity_index_path(data_dir: Path) -> Path:
+    return data_dir / "osv-severity-index.json"
 
 
 def read_advisories(data_dir: Path) -> dict[str, Any] | None:
@@ -193,7 +201,77 @@ def lookup(data_dir: Path, query: str, min_score: Any) -> dict[str, Any]:
     }
 
 
+def _read_severity_pkgs(data_dir: Path) -> dict[str, Any] | None:
+    path = severity_index_path(data_dir)
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    pkgs = doc.get("pkgs") or doc.get("draft") or {}
+    return pkgs if isinstance(pkgs, dict) and pkgs else None
+
+
+def _resolve_entry(bucket: dict[str, Any], key: str) -> dict[str, Any] | None:
+    seen: set[str] = set()
+    current = key
+    for _ in range(5):
+        if not current or current in seen:
+            return None
+        seen.add(current)
+        value = bucket.get(current)
+        if isinstance(value, str):
+            current = value
+            continue
+        if isinstance(value, dict) and isinstance(value.get("s"), (int, float)):
+            return value
+        return None
+    return None
+
+
+def _apply_severity_index(pkgs: dict[str, Any], rows: list[dict[str, Any]], package_name: str) -> str:
+    names: list[str] = []
+
+    def add(value: Any) -> None:
+        text = str(value or "").strip().lower()
+        if text and text not in names:
+            names.append(text)
+
+    add(package_name)
+    for row in rows:
+        add(row.get("name"))
+        if row.get("group") and row.get("name"):
+            add(f"{row.get('group')}:{row.get('name')}")
+    buckets = [pkgs[name] for name in names if isinstance(pkgs.get(name), dict)]
+    if not buckets:
+        return "ready"
+    for row in rows:
+        found: dict[int, dict[str, Any]] = {}
+        for key in version_match_keys(row):
+            for bucket in buckets:
+                hit = _resolve_entry(bucket, key)
+                if not hit:
+                    continue
+                previous = found.get(id(hit))
+                if previous is None or float(hit.get("s") or 0) > float(previous.get("s") or 0):
+                    found[id(hit)] = hit
+        if not found:
+            continue
+        best = max(found.values(), key=lambda item: float(item.get("s") or 0))
+        score = float(best.get("s") or 0)
+        row["severity"] = osv_label(score)
+        row["severity_score"] = score or None
+        row["cve_count"] = sum(int(item.get("n") or 1) for item in found.values())
+    return "ready"
+
+
 def apply_severity(data_dir: Path, rows: list[dict[str, Any]], package_name: str) -> str:
+    pkgs = _read_severity_pkgs(data_dir)
+    if pkgs is not None:
+        return _apply_severity_index(pkgs, rows, package_name)
     doc = read_advisories(data_dir)
     if not doc:
         return "missing"

@@ -17,15 +17,21 @@ Leave `APP_PASSWORD` empty to open the app as the owner. Set it when you want a 
 
 ## Excel workbook
 
-Each snapshot is written to:
+Both containers mount the host folder `DATA_MOUNT` at `/data`. The default is `docker/data`. To put the files on another drive, set this in `.env`:
 
 ```text
-docker/data/catalog-snapshots.xlsx
+DATA_MOUNT=/docker/lightwell
 ```
 
-The sheet is `CatalogSummary`. The columns are the same as the Google Sheet: `snapshot_at`, `ecosystem`, `security_level`, `packages`, `versions`. Running a snapshot again for the same time updates those rows.
+Create that folder before `docker compose up` if it does not already exist. The app reads the old Drive exports when they are in that folder:
 
-`docker/data/` is created on first start. It also holds the advisory index and the access list. That folder is gitignored.
+- `Lightwell Catalog Summary.xlsx`, sheet `Lightwell Catalog Summary` — snapshot history
+- `osv-advisories.json` — CVE / RHLW lookup
+- `osv-severity-index.json` — version severity badges in the catalog browser
+
+New snapshots are written into that same workbook. The columns are `snapshot_at`, `ecosystem`, `security_level`, `packages`, and `versions`. Running a snapshot again for the same time updates those rows.
+
+`docker/data/` is gitignored. A path outside this repo, such as `/docker/lightwell`, is outside git as well.
 
 The dashboard **Workbook** link downloads the same file. Close the file in Excel before the next snapshot if the app cannot replace it while it is open.
 
@@ -36,7 +42,7 @@ The dashboard **Workbook** link downloads the same file. Close the file in Excel
 | `web` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, registry proxy |
 | `scheduler` | Snapshot, then advisory sync, at 08:00 and 15:00 Asia/Singapore |
 
-The dashboard buttons do the same jobs immediately. Advisory sync downloads the registry index into `docker/data/osv-cache` and can take a while. The page returns as soon as the sync starts.
+The dashboard buttons do the same jobs immediately. Advisory sync downloads the registry index into `osv-cache` inside `DATA_MOUNT` and can take a while. The page returns as soon as the sync starts.
 
 From this folder you can also run:
 
@@ -65,9 +71,10 @@ Use one catalog credential, not both:
 | `LW_USER`, `LW_TOKEN` | Registry username and token |
 | `ACCESS_OWNER_EMAIL` | Owner. Defaults to `jgoh@redhat.com` |
 | `APP_PASSWORD` | Shared sign-in password. Empty means the app opens as the owner |
-| `APP_SECRET` | Session signing key. Generated and stored in `docker/data` when empty |
+| `APP_SECRET` | Session signing key. Generated and stored in the mounted data folder when empty |
 | `PORT` | Host port. Defaults to `8080` |
-| `SNAPSHOT_XLSX` | Workbook file name inside `docker/data`. Defaults to `catalog-snapshots.xlsx` |
+| `DATA_MOUNT` | Host folder mounted at `/data`. Defaults to `./data`. Example: `/docker/lightwell` |
+| `SNAPSHOT_XLSX` | Workbook file name inside that folder. Defaults to `Lightwell Catalog Summary.xlsx` when that file is present |
 
 Do not commit `.env` or `docker/data/`.
 

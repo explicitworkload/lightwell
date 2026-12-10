@@ -46,7 +46,7 @@ class WorkbookTests(unittest.TestCase):
         append_rows(folder, [row])
         book = load_workbook(workbook_path(folder))
         try:
-            sheet = book["CatalogSummary"]
+            sheet = book["Lightwell Catalog Summary"]
             self.assertEqual([cell.value for cell in sheet[1]], [
                 "snapshot_at", "ecosystem", "security_level", "packages", "versions"
             ])

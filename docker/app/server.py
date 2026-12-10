@@ -238,7 +238,7 @@ def create_app() -> Flask:
         return send_file(
             path,
             as_attachment=True,
-            download_name="catalog-snapshots.xlsx",
+            download_name=path.name,
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 

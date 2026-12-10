@@ -13,15 +13,23 @@ from pathlib import Path
 from openpyxl import Workbook, load_workbook
 
 HEADERS = ("snapshot_at", "ecosystem", "security_level", "packages", "versions")
-SHEET_NAME = "CatalogSummary"
+DRIVE_WORKBOOK = "Lightwell Catalog Summary.xlsx"
+DRIVE_SHEET = "Lightwell Catalog Summary"
+FALLBACK_WORKBOOK = "catalog-snapshots.xlsx"
 
 
 def workbook_path(data_dir: Path) -> Path:
-    name = (os.environ.get("SNAPSHOT_XLSX") or "catalog-snapshots.xlsx").strip()
-    path = Path(name)
-    if not path.is_absolute():
-        path = data_dir / path
-    return path
+    configured = (os.environ.get("SNAPSHOT_XLSX") or "").strip()
+    if configured:
+        path = Path(configured)
+        return path if path.is_absolute() else data_dir / path
+    drive = data_dir / DRIVE_WORKBOOK
+    if drive.is_file():
+        return drive
+    fallback = data_dir / FALLBACK_WORKBOOK
+    if fallback.is_file():
+        return fallback
+    return drive
 
 
 def _locked(path: Path):
@@ -36,24 +44,37 @@ def _unlock(handle) -> None:
     handle.close()
 
 
+def _header_matches(sheet) -> bool:
+    found = tuple(str(sheet.cell(1, column).value or "").strip() for column in range(1, 6))
+    return found == HEADERS
+
+
 def _open(path: Path):
     if path.is_file():
         book = load_workbook(path)
-        if SHEET_NAME in book.sheetnames:
+        if _sheet(book) is not None:
             return book
-        sheet = book.create_sheet(SHEET_NAME)
+        sheet = book.create_sheet(DRIVE_SHEET)
         sheet.append(list(HEADERS))
         return book
     book = Workbook()
     sheet = book.active
-    sheet.title = SHEET_NAME
+    sheet.title = DRIVE_SHEET
     sheet.append(list(HEADERS))
     sheet.freeze_panes = "A2"
     return book
 
 
 def _sheet(book):
-    return book[SHEET_NAME]
+    if DRIVE_SHEET in book.sheetnames and _header_matches(book[DRIVE_SHEET]):
+        return book[DRIVE_SHEET]
+    for name in book.sheetnames:
+        sheet = book[name]
+        if _header_matches(sheet):
+            return sheet
+    if DRIVE_SHEET in book.sheetnames:
+        return book[DRIVE_SHEET]
+    return None
 
 
 def _save(book, path: Path) -> None:
@@ -90,13 +111,29 @@ def append_rows(data_dir: Path, rows: list[dict]) -> None:
         _unlock(handle)
 
 
+def _cell_text(value) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value).strip()
+
+
+def _cell_int(value) -> int:
+    if value is None or value == "":
+        return 0
+    return int(float(value))
+
+
 def _write_rows(book, rows: list[dict]) -> None:
     sheet = _sheet(book)
+    if sheet is None:
+        raise RuntimeError("Workbook has no Catalog Summary sheet.")
     existing: dict[tuple[str, str, str], int] = {}
     for index in range(2, sheet.max_row + 1):
-        stamp = str(sheet.cell(index, 1).value or "")
-        ecosystem = str(sheet.cell(index, 2).value or "")
-        level = str(sheet.cell(index, 3).value or "")
+        stamp = _cell_text(sheet.cell(index, 1).value)
+        ecosystem = _cell_text(sheet.cell(index, 2).value)
+        level = _cell_text(sheet.cell(index, 3).value)
         if stamp:
             existing[(stamp, ecosystem, level)] = index
     for row in rows:
@@ -137,21 +174,21 @@ def all_rows(data_dir: Path) -> list[dict]:
 
 
 def _read_rows(book) -> list[dict]:
-    if SHEET_NAME not in book.sheetnames:
+    sheet = _sheet(book)
+    if sheet is None:
         return []
-    sheet = book[SHEET_NAME]
     found = []
     for index in range(2, sheet.max_row + 1):
-        stamp = str(sheet.cell(index, 1).value or "").strip()
+        stamp = _cell_text(sheet.cell(index, 1).value)
         if not stamp:
             continue
         found.append(
             {
                 "t": stamp,
-                "ecosystem": str(sheet.cell(index, 2).value or ""),
-                "level": str(sheet.cell(index, 3).value or ""),
-                "packages": int(sheet.cell(index, 4).value or 0),
-                "versions": int(sheet.cell(index, 5).value or 0),
+                "ecosystem": _cell_text(sheet.cell(index, 2).value),
+                "level": _cell_text(sheet.cell(index, 3).value),
+                "packages": _cell_int(sheet.cell(index, 4).value),
+                "versions": _cell_int(sheet.cell(index, 5).value),
             }
         )
     return found
