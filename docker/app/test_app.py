@@ -15,7 +15,7 @@ os.environ.pop("APP_SECRET", None)
 
 from app import auth, catalog  # noqa: E402
 from app import scheduler  # noqa: E402
-from app.scheduler import compact_day, is_compact_day, schedule_hours, schedule_zone  # noqa: E402
+from app.scheduler import compact_hour, schedule_hours, schedule_zone  # noqa: E402
 from app.serve import process_commands  # noqa: E402
 from app.server import create_app  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
@@ -217,21 +217,15 @@ class ScheduleTests(unittest.TestCase):
         finally:
             os.environ.pop("SCHEDULE_HOURS", None)
 
-    def test_compact_day_defaults_to_last_of_month(self) -> None:
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
-        os.environ.pop("COMPACT_DAY", None)
-        self.assertEqual(compact_day(), "last")
-        zone = ZoneInfo("Asia/Singapore")
-        self.assertTrue(is_compact_day(datetime(2026, 12, 31, 8, 0, tzinfo=zone)))
-        self.assertFalse(is_compact_day(datetime(2026, 12, 30, 8, 0, tzinfo=zone)))
-        os.environ["COMPACT_DAY"] = "1"
+    def test_compact_hour_defaults_to_last_schedule_hour(self) -> None:
+        os.environ.pop("COMPACT_HOUR", None)
+        self.assertEqual(compact_hour((23, 8, 15)), 23)
+        self.assertEqual(compact_hour((8, 15)), 15)
+        os.environ["COMPACT_HOUR"] = "22"
         try:
-            self.assertEqual(compact_day(), "1")
-            self.assertTrue(is_compact_day(datetime(2026, 12, 1, 8, 0, tzinfo=zone)))
+            self.assertEqual(compact_hour((8, 15)), 22)
         finally:
-            os.environ.pop("COMPACT_DAY", None)
+            os.environ.pop("COMPACT_HOUR", None)
 
     def test_one_slot_survives_advisory_sync_exit(self) -> None:
         from datetime import datetime

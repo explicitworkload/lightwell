@@ -33,7 +33,7 @@ services:
       APP_SECRET: ${APP_SECRET:-}
       SCHEDULE_HOURS: "${SCHEDULE_HOURS:-8,15}"
       SCHEDULE_TZ: "${SCHEDULE_TZ:-Asia/Singapore}"
-      COMPACT_DAY: "${COMPACT_DAY:-last}"
+      COMPACT_HOUR: "${COMPACT_HOUR:-}"
     volumes:
       - ${DATA_MOUNT:-./data}:/data:Z
     restart: always

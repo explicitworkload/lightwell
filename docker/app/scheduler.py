@@ -6,7 +6,6 @@ import fcntl
 import json
 import os
 import time
-from calendar import monthrange
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -14,7 +13,6 @@ from app.jobs import compact_snapshots, data_dir, sync_advisories, take_snapshot
 
 DEFAULT_HOURS = (8, 15)
 DEFAULT_TZ = "Asia/Singapore"
-DEFAULT_COMPACT_DAY = "last"
 
 
 def _state_path():
@@ -84,40 +82,43 @@ def schedule_zone() -> ZoneInfo:
         raise ValueError(f"SCHEDULE_TZ is not a known timezone: {name}") from exc
 
 
-def compact_day() -> str:
-    """Day-of-month for workbook compact. 'last' = final day of the month."""
-    raw = (os.environ.get("COMPACT_DAY") or "").strip().lower() or DEFAULT_COMPACT_DAY
-    if raw in ("last", "end"):
-        return "last"
+def compact_hour(hours: tuple[int, ...] | None = None) -> int:
+    """Hour when the daily compact runs. Defaults to the last SCHEDULE_HOURS hour."""
+    hours = schedule_hours() if hours is None else hours
+    raw = (os.environ.get("COMPACT_HOUR") or "").strip()
+    if not raw:
+        return max(hours)
     try:
-        day = int(raw)
+        hour = int(raw)
     except ValueError as exc:
-        raise ValueError(f"COMPACT_DAY must be 1-31 or 'last', got {raw!r}") from exc
-    if day < 1 or day > 31:
-        raise ValueError(f"COMPACT_DAY must be 1-31 or 'last', got {raw!r}")
-    return str(day)
-
-
-def is_compact_day(now: datetime, day: str | None = None) -> bool:
-    wanted = compact_day() if day is None else day
-    if wanted == "last":
-        return now.day == monthrange(now.year, now.month)[1]
-    return now.day == int(wanted)
+        raise ValueError(f"COMPACT_HOUR must be 0-23, got {raw!r}") from exc
+    if hour < 0 or hour > 23:
+        raise ValueError(f"COMPACT_HOUR must be 0-23, got {raw!r}")
+    return hour
 
 
 def run_compact_due(
     hours: tuple[int, ...] | None = None,
     zone: ZoneInfo | None = None,
 ) -> None:
-    """Once a month: keep only the latest snapshot of each calendar day."""
+    """Once a day after the final snapshot window: latest stamp per calendar day.
+
+    The last SCHEDULE_HOURS hour uses minutes 0-9 for the snapshot. Compact
+    waits until minutes 10-19 of that same hour so it cannot overlap or race
+    the final write, and only runs if that snapshot slot was claimed.
+    """
     hours = DEFAULT_HOURS if hours is None else hours
     zone = ZoneInfo(DEFAULT_TZ) if zone is None else zone
     now = datetime.now(zone)
-    if not hours or now.hour != hours[0] or now.minute >= 10:
+    end = compact_hour(hours)
+    if now.hour != end or now.minute < 10 or now.minute >= 20:
         return
-    if not is_compact_day(now):
+    day = now.strftime("%Y-%m-%d")
+    snapshot_slot = day + f"T{end:02d}"
+    # Snapshot claims its slot before writing; skip until that finished.
+    if not _load().get(snapshot_slot):
         return
-    slot = now.strftime("%Y-%m") + "-compact"
+    slot = day + "-compact"
     if not _claim(slot):
         return
     print(f"scheduler: compacting workbook for {slot}", flush=True)
@@ -160,18 +161,18 @@ def run_due(hours: tuple[int, ...] | None = None, zone: ZoneInfo | None = None) 
 def main() -> None:
     hours = schedule_hours()
     zone = schedule_zone()
-    day = compact_day()
+    end = compact_hour(hours)
     times = ", ".join(f"{hour:02d}:00" for hour in hours)
-    when = "last day of the month" if day == "last" else f"day {day} of the month"
     print(f"scheduler: waiting for {times} {zone.key}", flush=True)
     print(
-        f"scheduler: monthly compact on {when} at {hours[0]:02d}:00",
+        f"scheduler: daily compact at {end:02d}:10–{end:02d}:19 "
+        f"(after {end:02d}:00 snapshot)",
         flush=True,
     )
     while True:
         try:
-            run_compact_due(hours, zone)
             run_due(hours, zone)
+            run_compact_due(hours, zone)
         except Exception as exc:
             print(f"scheduler: {exc}", flush=True)
         time.sleep(30)

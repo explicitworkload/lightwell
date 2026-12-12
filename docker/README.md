@@ -58,7 +58,7 @@ The dashboard **Workbook** link downloads the same file. Close the file in Excel
 
 | Service | Image | Role |
 | --- | --- | --- |
-| `lightwell` | `lightwell` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, and registry proxy. The same container also takes a snapshot and syncs advisories once in each `SCHEDULE_HOURS` hour. Defaults to 08:00 and 15:00 `Asia/Singapore`. Once a month it also compacts the workbook to one snapshot per day. |
+| `lightwell` | `lightwell` | Dashboard, catalog browser, recent releases, CVE lookup, dependency match, access list, and registry proxy. The same container also takes a snapshot and syncs advisories once in each `SCHEDULE_HOURS` hour. Defaults to 08:00 and 15:00 `Asia/Singapore`. At the last scheduled hour each day it also compacts the workbook to one snapshot per day. |
 
 The dashboard buttons do the same jobs immediately. Advisory sync downloads the registry index into `osv-cache` inside `DATA_MOUNT` and can take a while. The page returns as soon as the sync starts.
 
@@ -72,7 +72,7 @@ podman compose exec lightwell python -m app.jobs compact
 
 Add `--force` to `osv` to re-download advisory files that are already cached.
 
-`compact` keeps only the latest `snapshot_at` for each calendar day (in `SCHEDULE_TZ`), so a day with 08:00 / 15:00 / 23:00 runs becomes a single set of six rows. The scheduler does the same on `COMPACT_DAY` (default: last day of the month) at the first `SCHEDULE_HOURS` hour.
+`compact` keeps only the latest `snapshot_at` for each calendar day (in `SCHEDULE_TZ`), so a day with 08:00 / 15:00 / 23:00 runs becomes a single set of six rows. The scheduler does the same every day in minutes 10–19 of the last `SCHEDULE_HOURS` hour (override with `COMPACT_HOUR`), after that hour’s snapshot window (minutes 0–9) has finished.
 
 ## Credentials
 
@@ -97,7 +97,7 @@ Use one catalog credential, not both:
 | `DATA_MOUNT` | Host folder mounted at `/data`. Defaults to `./data`. Example: `/docker/lightwell` |
 | `SCHEDULE_HOURS` | Comma-separated hours, `0`–`23`, when the scheduler runs. Defaults to `8,15` |
 | `SCHEDULE_TZ` | Timezone for those hours. Defaults to `Asia/Singapore` |
-| `COMPACT_DAY` | Day of month for the workbook compact. `last` (default) or `1`–`31` |
+| `COMPACT_HOUR` | Hour for the daily workbook compact (`:10`–`:19` after the snapshot). Defaults to the last `SCHEDULE_HOURS` hour |
 | `SNAPSHOT_XLSX` | Workbook file name inside that folder. Defaults to `Lightwell Catalog Summary.xlsx` when that file is present |
 
 Do not commit `.env` or `docker/data/`.
