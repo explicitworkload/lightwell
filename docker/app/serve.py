@@ -39,9 +39,16 @@ def _stop(procs: list[subprocess.Popen[bytes]]) -> None:
             proc.wait()
 
 
+def _is_scheduler(command: list[str]) -> bool:
+    return "app.scheduler" in command
+
+
 def main() -> None:
-    procs = [subprocess.Popen(command, start_new_session=True) for command in process_commands()]
-    wanted = {proc.pid for proc in procs}
+    running = [
+        (command, subprocess.Popen(command, start_new_session=True))
+        for command in process_commands()
+    ]
+    wanted = {proc.pid for _, proc in running}
     stopping = False
 
     def shutdown(status: int) -> None:
@@ -49,7 +56,7 @@ def main() -> None:
         if stopping:
             return
         stopping = True
-        _stop(procs)
+        _stop([proc for _, proc in running])
         raise SystemExit(status)
 
     signal.signal(signal.SIGTERM, lambda *_: shutdown(0))
@@ -65,6 +72,15 @@ def main() -> None:
         if pid not in wanted:
             continue
         code = os.waitstatus_to_exitcode(status)
+        index = next(i for i, (_, proc) in enumerate(running) if proc.pid == pid)
+        command, _proc = running[index]
+        if _is_scheduler(command):
+            print(f"scheduler exited ({code}); starting it again", flush=True)
+            proc = subprocess.Popen(command, start_new_session=True)
+            running[index] = (command, proc)
+            wanted.discard(pid)
+            wanted.add(proc.pid)
+            continue
         shutdown(code if code else 1)
 
 

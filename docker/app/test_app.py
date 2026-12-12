@@ -14,6 +14,7 @@ os.environ["APP_PASSWORD"] = ""
 os.environ.pop("APP_SECRET", None)
 
 from app import auth, catalog  # noqa: E402
+from app import scheduler  # noqa: E402
 from app.scheduler import schedule_hours, schedule_zone  # noqa: E402
 from app.serve import process_commands  # noqa: E402
 from app.server import create_app  # noqa: E402
@@ -170,6 +171,48 @@ class ScheduleTests(unittest.TestCase):
                 schedule_hours()
         finally:
             os.environ.pop("SCHEDULE_HOURS", None)
+
+    def test_one_slot_survives_advisory_sync_exit(self) -> None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        folder = tempfile.mkdtemp(prefix="lw-sched-")
+        previous = os.environ.get("DATA_DIR")
+        snaps: list[int] = []
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 12, 12, 15, 2, tzinfo=tz)
+
+        real_datetime = scheduler.datetime
+        real_snapshot = scheduler.take_snapshot
+        real_sync = scheduler.sync_advisories
+
+        def snapshot():
+            snaps.append(1)
+            return []
+
+        def sync():
+            raise SystemExit("HTTP 403 fetching predisclosure")
+
+        os.environ["DATA_DIR"] = folder
+        scheduler.datetime = Clock
+        scheduler.take_snapshot = snapshot
+        scheduler.sync_advisories = sync
+        try:
+            zone = ZoneInfo("Asia/Singapore")
+            scheduler.run_due((15,), zone)
+            scheduler.run_due((15,), zone)
+        finally:
+            scheduler.datetime = real_datetime
+            scheduler.take_snapshot = real_snapshot
+            scheduler.sync_advisories = real_sync
+            if previous is None:
+                os.environ.pop("DATA_DIR", None)
+            else:
+                os.environ["DATA_DIR"] = previous
+        self.assertEqual(snaps, [1])
 
 
 if __name__ == "__main__":

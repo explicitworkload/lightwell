@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import time
@@ -29,12 +30,28 @@ def _load() -> dict:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _mark(slot: str) -> None:
-    state = _load()
-    state[slot] = True
+def _claim(slot: str) -> bool:
+    """Return True only for the first attempt at this hour.
+
+    Claimed before the snapshot so a crash or restart inside the 10-minute
+    window cannot write the same hour again.
+    """
     path = _state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state), encoding="utf-8")
+    lock = open(path.with_name(path.name + ".lock"), "a", encoding="utf-8")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = _load()
+        if state.get(slot):
+            return False
+        state[slot] = True
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        temporary.replace(path)
+        return True
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
 
 
 def schedule_hours() -> tuple[int, ...]:
@@ -72,7 +89,7 @@ def run_due(hours: tuple[int, ...] | None = None, zone: ZoneInfo | None = None) 
     if now.hour not in hours or now.minute >= 10:
         return
     slot = now.strftime("%Y-%m-%d") + f"T{now.hour:02d}"
-    if _load().get(slot):
+    if not _claim(slot):
         return
     print(f"scheduler: running {slot}", flush=True)
     try:
@@ -82,9 +99,11 @@ def run_due(hours: tuple[int, ...] | None = None, zone: ZoneInfo | None = None) 
         print(f"scheduler: snapshot failed: {exc}", flush=True)
     try:
         print(sync_advisories(), flush=True)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
+        # Advisory sync uses SystemExit for HTTP errors. That is not an
+        # Exception, and it used to kill this process before the slot was
+        # recorded, so the container restarted and snapshotted again.
         print(f"scheduler: advisory sync failed: {exc}", flush=True)
-    _mark(slot)
 
 
 def main() -> None:

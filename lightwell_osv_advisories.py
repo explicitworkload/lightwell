@@ -325,12 +325,18 @@ def sync_registry(
     force: bool,
 ) -> int:
     total = 0
+    failed_bases = 0
     for eco, tier, base in bases:
         ui_step(f"Sync {eco}/{tier}")
         ui_info(base)
-        html = http_get(base, auth=auth, accept="text/html,*/*").decode(
-            "utf-8", errors="replace"
-        )
+        try:
+            html = http_get(base, auth=auth, accept="text/html,*/*").decode(
+                "utf-8", errors="replace"
+            )
+        except SystemExit as exc:
+            failed_bases += 1
+            ui_warn(str(exc).splitlines()[0] or f"{eco}/{tier} failed")
+            continue
         urls = list_json_hrefs(html, base)
         if not urls:
             ui_warn("no .json links found in directory listing")
@@ -343,12 +349,18 @@ def sync_registry(
             dest = dest_dir / name
             if dest.exists() and not force:
                 continue
-            data = http_get(url, auth=auth, accept="application/json")
+            try:
+                data = http_get(url, auth=auth, accept="application/json")
+            except SystemExit as exc:
+                ui_warn(str(exc).splitlines()[0] or name)
+                continue
             dest.write_bytes(data)
             total += 1
             if total % 25 == 0:
                 ui_info(f"downloaded {total} new file(s)…")
         ui_ok(f"{eco}/{tier} cache → {dest_dir}")
+    if bases and failed_bases == len(bases):
+        raise SystemExit("Every advisory listing failed. Check LW_USER/LW_TOKEN and Lightwell entitlement.")
     return total
 
 
