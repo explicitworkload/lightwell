@@ -15,12 +15,17 @@ os.environ.pop("APP_SECRET", None)
 
 from app import auth, catalog  # noqa: E402
 from app import scheduler  # noqa: E402
-from app.scheduler import schedule_hours, schedule_zone  # noqa: E402
+from app.scheduler import compact_day, is_compact_day, schedule_hours, schedule_zone  # noqa: E402
 from app.serve import process_commands  # noqa: E402
 from app.server import create_app  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app.store import all_rows, append_rows, workbook_path  # noqa: E402
+from app.store import (  # noqa: E402
+    all_rows,
+    append_rows,
+    keep_latest_snapshot_per_day,
+    workbook_path,
+)
 
 
 class CatalogTests(unittest.TestCase):
@@ -58,6 +63,46 @@ class WorkbookTests(unittest.TestCase):
         finally:
             book.close()
         self.assertEqual(all_rows(folder)[0]["packages"], 11)
+
+    def test_keep_latest_snapshot_per_day(self) -> None:
+        rows = [
+            {
+                "t": "2026-12-11T08:00:00+08:00",
+                "ecosystem": "maven",
+                "level": "remediated",
+                "packages": 1,
+                "versions": 1,
+            },
+            {
+                "t": "2026-12-11T15:00:00+08:00",
+                "ecosystem": "maven",
+                "level": "remediated",
+                "packages": 2,
+                "versions": 2,
+            },
+            {
+                "t": "2026-12-11T23:00:00+08:00",
+                "ecosystem": "maven",
+                "level": "remediated",
+                "packages": 3,
+                "versions": 3,
+            },
+            {
+                "t": "2026-12-12T08:00:00+08:00",
+                "ecosystem": "python",
+                "level": "validated",
+                "packages": 4,
+                "versions": 4,
+            },
+        ]
+        kept = keep_latest_snapshot_per_day(rows)
+        self.assertEqual(
+            [(row["t"], row["packages"]) for row in kept],
+            [
+                ("2026-12-11T23:00:00+08:00", 3),
+                ("2026-12-12T08:00:00+08:00", 4),
+            ],
+        )
 
 
 class AccessTests(unittest.TestCase):
@@ -171,6 +216,22 @@ class ScheduleTests(unittest.TestCase):
                 schedule_hours()
         finally:
             os.environ.pop("SCHEDULE_HOURS", None)
+
+    def test_compact_day_defaults_to_last_of_month(self) -> None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        os.environ.pop("COMPACT_DAY", None)
+        self.assertEqual(compact_day(), "last")
+        zone = ZoneInfo("Asia/Singapore")
+        self.assertTrue(is_compact_day(datetime(2026, 12, 31, 8, 0, tzinfo=zone)))
+        self.assertFalse(is_compact_day(datetime(2026, 12, 30, 8, 0, tzinfo=zone)))
+        os.environ["COMPACT_DAY"] = "1"
+        try:
+            self.assertEqual(compact_day(), "1")
+            self.assertTrue(is_compact_day(datetime(2026, 12, 1, 8, 0, tzinfo=zone)))
+        finally:
+            os.environ.pop("COMPACT_DAY", None)
 
     def test_one_slot_survives_advisory_sync_exit(self) -> None:
         from datetime import datetime

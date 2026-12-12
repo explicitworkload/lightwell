@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from app.catalog import api_get, meta_count
 from app.osvindex import build_index
-from app.store import append_rows
+from app.store import append_rows, compact_workbook
 
 SGT = ZoneInfo("Asia/Singapore")
 ECOSYSTEMS = ("maven", "python", "npm")
@@ -18,6 +18,13 @@ LEVELS = ("validated", "remediated")
 
 def data_dir() -> Path:
     return Path(os.environ.get("DATA_DIR") or "/data")
+
+
+def compact_snapshots(*, zone: ZoneInfo | None = None) -> dict[str, int]:
+    """Keep only the latest snapshot of each calendar day in the workbook."""
+    name = (os.environ.get("SCHEDULE_TZ") or "").strip() or "Asia/Singapore"
+    active = zone or ZoneInfo(name)
+    return compact_workbook(data_dir(), zone=active)
 
 
 def take_snapshot() -> list[dict]:
@@ -73,5 +80,12 @@ if __name__ == "__main__":
         print(f"wrote {len(take_snapshot())} rows")
     elif command == "osv":
         print(sync_advisories(force="--force" in sys.argv))
+    elif command == "compact":
+        stats = compact_snapshots()
+        print(
+            "compacted workbook: "
+            f"{stats['before_rows']} → {stats['after_rows']} rows "
+            f"(removed {stats['removed_rows']}, {stats['days']} day(s))"
+        )
     else:
-        raise SystemExit("usage: python -m app.jobs snapshot|osv [--force]")
+        raise SystemExit("usage: python -m app.jobs snapshot|osv|compact [--force]")

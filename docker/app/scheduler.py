@@ -6,13 +6,15 @@ import fcntl
 import json
 import os
 import time
+from calendar import monthrange
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from app.jobs import data_dir, sync_advisories, take_snapshot
+from app.jobs import compact_snapshots, data_dir, sync_advisories, take_snapshot
 
 DEFAULT_HOURS = (8, 15)
 DEFAULT_TZ = "Asia/Singapore"
+DEFAULT_COMPACT_DAY = "last"
 
 
 def _state_path():
@@ -82,6 +84,55 @@ def schedule_zone() -> ZoneInfo:
         raise ValueError(f"SCHEDULE_TZ is not a known timezone: {name}") from exc
 
 
+def compact_day() -> str:
+    """Day-of-month for workbook compact. 'last' = final day of the month."""
+    raw = (os.environ.get("COMPACT_DAY") or "").strip().lower() or DEFAULT_COMPACT_DAY
+    if raw in ("last", "end"):
+        return "last"
+    try:
+        day = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"COMPACT_DAY must be 1-31 or 'last', got {raw!r}") from exc
+    if day < 1 or day > 31:
+        raise ValueError(f"COMPACT_DAY must be 1-31 or 'last', got {raw!r}")
+    return str(day)
+
+
+def is_compact_day(now: datetime, day: str | None = None) -> bool:
+    wanted = compact_day() if day is None else day
+    if wanted == "last":
+        return now.day == monthrange(now.year, now.month)[1]
+    return now.day == int(wanted)
+
+
+def run_compact_due(
+    hours: tuple[int, ...] | None = None,
+    zone: ZoneInfo | None = None,
+) -> None:
+    """Once a month: keep only the latest snapshot of each calendar day."""
+    hours = DEFAULT_HOURS if hours is None else hours
+    zone = ZoneInfo(DEFAULT_TZ) if zone is None else zone
+    now = datetime.now(zone)
+    if not hours or now.hour != hours[0] or now.minute >= 10:
+        return
+    if not is_compact_day(now):
+        return
+    slot = now.strftime("%Y-%m") + "-compact"
+    if not _claim(slot):
+        return
+    print(f"scheduler: compacting workbook for {slot}", flush=True)
+    try:
+        stats = compact_snapshots(zone=zone)
+        print(
+            "scheduler: compacted "
+            f"{stats['before_rows']} → {stats['after_rows']} rows "
+            f"(removed {stats['removed_rows']}, {stats['days']} day(s))",
+            flush=True,
+        )
+    except Exception as exc:
+        print(f"scheduler: compact failed: {exc}", flush=True)
+
+
 def run_due(hours: tuple[int, ...] | None = None, zone: ZoneInfo | None = None) -> None:
     hours = DEFAULT_HOURS if hours is None else hours
     zone = ZoneInfo(DEFAULT_TZ) if zone is None else zone
@@ -109,10 +160,17 @@ def run_due(hours: tuple[int, ...] | None = None, zone: ZoneInfo | None = None) 
 def main() -> None:
     hours = schedule_hours()
     zone = schedule_zone()
+    day = compact_day()
     times = ", ".join(f"{hour:02d}:00" for hour in hours)
+    when = "last day of the month" if day == "last" else f"day {day} of the month"
     print(f"scheduler: waiting for {times} {zone.key}", flush=True)
+    print(
+        f"scheduler: monthly compact on {when} at {hours[0]:02d}:00",
+        flush=True,
+    )
     while True:
         try:
+            run_compact_due(hours, zone)
             run_due(hours, zone)
         except Exception as exc:
             print(f"scheduler: {exc}", flush=True)

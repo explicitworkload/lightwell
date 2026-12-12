@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import fcntl
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook, load_workbook
 
@@ -16,6 +18,7 @@ HEADERS = ("snapshot_at", "ecosystem", "security_level", "packages", "versions")
 DRIVE_WORKBOOK = "Lightwell Catalog Summary.xlsx"
 DRIVE_SHEET = "Lightwell Catalog Summary"
 FALLBACK_WORKBOOK = "catalog-snapshots.xlsx"
+DEFAULT_COMPACT_TZ = "Asia/Singapore"
 
 
 def workbook_path(data_dir: Path) -> Path:
@@ -192,3 +195,135 @@ def _read_rows(book) -> list[dict]:
             }
         )
     return found
+
+
+def parse_snapshot_at(stamp: str) -> datetime:
+    text = _cell_text(stamp)
+    if text.endswith("Z"):
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=ZoneInfo(DEFAULT_COMPACT_TZ))
+    return parsed
+
+
+def keep_latest_snapshot_per_day(
+    rows: list[dict],
+    *,
+    zone: ZoneInfo | None = None,
+) -> list[dict]:
+    """Keep only the latest snapshot_at for each calendar day in zone."""
+    zone = ZoneInfo(DEFAULT_COMPACT_TZ) if zone is None else zone
+    best_stamp: dict[str, tuple[datetime, str]] = {}
+    for row in rows:
+        stamp = _cell_text(row.get("t") or row.get("snapshot_at") or "")
+        if not stamp:
+            continue
+        when = parse_snapshot_at(stamp)
+        day = when.astimezone(zone).date().isoformat()
+        current = best_stamp.get(day)
+        if current is None or when > current[0]:
+            best_stamp[day] = (when, stamp)
+    keep = {stamp for _when, stamp in best_stamp.values()}
+    kept = [
+        row
+        for row in rows
+        if _cell_text(row.get("t") or row.get("snapshot_at") or "") in keep
+    ]
+    kept.sort(
+        key=lambda row: (
+            _cell_text(row.get("t") or row.get("snapshot_at") or ""),
+            _cell_text(row.get("ecosystem") or ""),
+            _cell_text(row.get("level") or row.get("security_level") or ""),
+        )
+    )
+    return kept
+
+
+def _replace_sheet_rows(book, rows: list[dict]) -> None:
+    sheet = _sheet(book)
+    if sheet is None:
+        raise RuntimeError("Workbook has no Catalog Summary sheet.")
+    if sheet.max_row > 1:
+        sheet.delete_rows(2, sheet.max_row - 1)
+    for row in rows:
+        sheet.append(
+            [
+                _cell_text(row.get("t") or row.get("snapshot_at") or ""),
+                _cell_text(row.get("ecosystem") or ""),
+                _cell_text(row.get("level") or row.get("security_level") or ""),
+                _cell_int(row.get("packages")),
+                _cell_int(row.get("versions")),
+            ]
+        )
+
+
+def compact_workbook(
+    data_dir: Path,
+    *,
+    zone: ZoneInfo | None = None,
+) -> dict[str, int]:
+    """Rewrite the workbook so each calendar day keeps only its latest snapshot."""
+    zone = ZoneInfo(DEFAULT_COMPACT_TZ) if zone is None else zone
+    path = workbook_path(data_dir)
+    handle = _locked(path)
+    try:
+        book = _open(path)
+        try:
+            before = _read_rows(book)
+            after = keep_latest_snapshot_per_day(before, zone=zone)
+            if len(after) != len(before):
+                _replace_sheet_rows(book, after)
+                _save(book, path)
+            days = len(
+                {
+                    parse_snapshot_at(row["t"]).astimezone(zone).date().isoformat()
+                    for row in after
+                    if row.get("t")
+                }
+            )
+            return {
+                "before_rows": len(before),
+                "after_rows": len(after),
+                "removed_rows": len(before) - len(after),
+                "days": days,
+            }
+        finally:
+            book.close()
+    finally:
+        _unlock(handle)
+
+
+def compact_workbook_file(
+    path: Path,
+    *,
+    zone: ZoneInfo | None = None,
+) -> dict[str, int]:
+    """Compact a workbook at an explicit path (one-off / Downloads)."""
+    zone = ZoneInfo(DEFAULT_COMPACT_TZ) if zone is None else zone
+    path = Path(path)
+    handle = _locked(path)
+    try:
+        book = load_workbook(path)
+        try:
+            before = _read_rows(book)
+            after = keep_latest_snapshot_per_day(before, zone=zone)
+            _replace_sheet_rows(book, after)
+            _save(book, path)
+            days = len(
+                {
+                    parse_snapshot_at(row["t"]).astimezone(zone).date().isoformat()
+                    for row in after
+                    if row.get("t")
+                }
+            )
+            return {
+                "before_rows": len(before),
+                "after_rows": len(after),
+                "removed_rows": len(before) - len(after),
+                "days": days,
+            }
+        finally:
+            book.close()
+    finally:
+        _unlock(handle)
